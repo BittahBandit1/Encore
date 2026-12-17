@@ -18,13 +18,16 @@ Nothing you add leaves your computer, and Encore itself contains no Sony or game
 
 ## Installing
 
-There's no Encore release yet: until there is, build it from source as the [README](../README.md#building-from-source)
-describes. Once releases are out, installing works like this.
+Download Encore from the [releases page](https://github.com/BittahBandit1/encore/releases/latest). There's a Mac download
+so far; on Windows and Linux, build it from source as the [README](../README.md#building-from-source) describes until
+their downloads are out.
 
 **On a Mac**
 
 1. Open the `.dmg` and drag **Encore** into Applications.
-2. Open it from Applications. macOS asks once whether to open an app downloaded from the internet: choose **Open**.
+2. Open it from Applications. Encore isn't signed with an Apple developer account yet, so the first time macOS says it
+   can't check it. Choose **Done**, then open **System Settings › Privacy & Security**, scroll down to the message about
+   Encore and choose **Open Anyway**. You only do this once per download.
 3. If your Mac doesn't have Apple's free Command Line Tools, Encore asks you to install them. It uses them to build each
    game on your Mac. Install them from the window that opens, then open Encore again.
 

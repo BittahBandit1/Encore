@@ -39,7 +39,8 @@ for them.
 
 ## Playing
 
-Encore is currently available for macOS and Android. For the platforms with no build, build it from source (below).
+Encore is currently available for macOS and Android: get it from the [releases page](https://github.com/BittahBandit1/encore/releases).
+For the platforms with no build, build it from source (below).
 
 Once it's installed, the launcher walks you through first-run setup: point it at your firmware file and your game
 dumps, and it decrypts and checks them. The first time you play a game, Encore builds it for your computer, which takes
