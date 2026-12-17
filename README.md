@@ -112,9 +112,15 @@ leave it.
 
 ## Licence
 
-Encore is free software under the GNU General Public License, version 2 or (at your option) any later version, the same
-as Project Nativ: see [LICENSE](LICENSE). It's a modified version of PersonaDancingRecomp and Project Nativ; the git
-history records what changed. Third-party code keeps its own licence (see [THIRD_PARTY.md](THIRD_PARTY.md)).
+Encore is free software under the GNU General Public License, version 2 or any later version (GPL-2.0-or-later), the
+same as Project Nativ, which most of its code comes from: see [LICENSE](LICENSE). "Or any later version" means that
+whoever uses, changes or shares Encore may follow either version 2 of the GPL or any newer version (version 3 today).
+In short: you can use Encore for anything, and if you share it, changed or not, you share its source under the same
+licence.
+
+Encore is a modified version of PersonaDancingRecomp and Project Nativ; the git history records what changed.
+Third-party code, and what the downloads carry (Python, the Android download's compiler), keep their own licences:
+see [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## AI disclaimer
 

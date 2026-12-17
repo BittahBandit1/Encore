@@ -1,7 +1,7 @@
 # Third-party software
 
-Project Nativ's own code is free software under the GNU General Public License, version 2 or (at your option) any
-later version (`LICENSE`). It includes or installs the software below, and parts of it are ported from the projects
+Encore's own code, and Project Nativ's that it's built on, is free software under the GNU General Public License,
+version 2 or any later version (`LICENSE`). It includes or installs the software below, and parts of it are ported from the projects
 listed under "Ported from". Each keeps its own licence, whose text travels with it.
 
 ## In this repository
@@ -50,3 +50,24 @@ player's machine needs nothing else. Each sits in the install with its licence (
 
 Nativ links FFmpeg's libraries into each game on the player's own machine, from these unmodified builds. On macOS,
 Apple's Command Line Tools (the compiler and SDK) come from Apple and are not part of Nativ.
+
+## In the Android download (Encore Builder)
+
+The Android app builds each game on the phone, so it carries a compiler and Python made for Android. They come from
+[Termux](https://termux.dev)'s package repository, unmodified, pinned by SHA-256 in
+`runtime/platform/android/builder/termux-packages.json` (each package's source is on Termux's
+[packages](https://github.com/termux/termux-packages) repository); the rest is built by `pipeline/android_builder.py`.
+Their licence texts travel inside the app, in `tools/licenses/`.
+
+| Software | Licence |
+|---|---|
+| [Clang, LLD and LLVM](https://llvm.org), libc++ | Apache 2.0 with LLVM exceptions |
+| [Python](https://www.python.org) and its standard library | PSF |
+| Python's libraries: libffi, OpenSSL, SQLite, XZ (liblzma), bzip2, Expat, ncurses, libxcrypt, zlib | MIT; Apache 2.0; public domain; public domain (0BSD); bzip2; MIT; MIT-style; LGPL 2.1; zlib |
+| The compiler's libraries: libxml2, zstd, libiconv, Termux's libandroid-support and libandroid-glob | MIT; BSD 3-clause; LGPL 2.1; Apache 2.0; BSD |
+| The Android NDK's sysroot and runtime libraries | Apache 2.0 and BSD (its `NOTICE`) |
+| [SDL](https://libsdl.org) | zlib |
+| [FFmpeg](https://ffmpeg.org): libavcodec and libavutil, the H.264 decoder only | LGPL 2.1 or later (unmodified; where its source is: `tools/licenses/ffmpeg/SOURCE.txt`) |
+| [Capstone](https://www.capstone-engine.org) and [PyCryptodome](https://www.pycryptodome.org), built for Android | BSD 3-clause; BSD 2-clause, parts public domain |
+
+GNU Readline and GDBM (GPL 3) are left out on purpose: the pipeline doesn't need them.
