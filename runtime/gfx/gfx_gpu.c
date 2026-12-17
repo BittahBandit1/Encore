@@ -194,6 +194,9 @@ static void *spirv_cross_to_msl(const uint32_t *words, uint32_t nwords, int is_f
 	 * on macOS below it. The version is part of every shader's generated source: MSL_CACHE_MAGIC bumps with it */
 	spvc_compiler_options_set_uint(opts, SPVC_COMPILER_OPTION_MSL_VERSION, SPVC_MAKE_MSL_VERSION(2, 3, 0));
 	spvc_compiler_options_set_bool(opts, SPVC_COMPILER_OPTION_MSL_FRAMEBUFFER_FETCH_SUBPASS, SPVC_TRUE);
+#if defined(RECOMP_MOBILE) && defined(__APPLE__)   /* (an iPhone or iPad: iOS's MSL -- what spirv-cross emits differs where the platforms do) */
+	spvc_compiler_options_set_uint(opts, SPVC_COMPILER_OPTION_MSL_PLATFORM, SPVC_MSL_PLATFORM_IOS);
+#endif
 	spvc_compiler_install_compiler_options(comp, opts);
 	SpvExecutionModel stage = is_fragment ? SpvExecutionModelFragment : SpvExecutionModelVertex;
 	/* uniform buffer (SA): set 1 (vertex) or 3 (fragment), binding 0 -> MSL buffer 0, always */
@@ -2817,7 +2820,7 @@ static int hud_classify(const GfxDraw *d, float out[4]) {   /* 1: a HUD draw, it
 	if (d->depth_write && hud_draws() != 2) { t_hud += us_now() - t0; return 0; }   /* (3D: the HUD is flat and writes no depth) */
 	int ok = draw_bounds(d, b), hud = ok && (hud_draws() == 2 || (b[4] > 0.999f && b[5] < 1.001f)) && b[1] - b[0] < 1.8f && b[3] - b[2] < 1.8f;   /* (full height: a backdrop, see above) */
 	t_hud += us_now() - t0;
-	static int log = -1; if (log < 0) log = getenv("RECOMP_HUD_LOG") != 0;
+	static int log = -1; if (log < 0) log = getenv("RECOMP_HUD_LOG") && atoi(getenv("RECOMP_HUD_LOG")) >= 2;   /* (2: every draw's verdict; 1 is hud_layout's trace) */
 	if (log) fprintf(stderr, "    hud: vprog %#x %u verts %s x %.3f..%.3f y %.3f..%.3f w %.3f..%.3f\n", d->vprog, d->count, !ok ? "no bounds" : hud ? "HUD" : "not HUD", b[0], b[1], b[2], b[3], b[4], b[5]);
 	if (hud) memcpy(out, b, 4 * sizeof(float));
 	return hud;
@@ -4273,6 +4276,8 @@ typedef struct {
 	int qslot;   /* a visibility query (vis_query_add): its counter in qbuf, -1 for a real draw */
 	int hud; float hud_b[4];   /* a HUD draw (hud_classify) and where it lands (NDC: min x, max x, min y, max y): hud_layout narrows its vp at the flush */
 	uint8_t hud_tile;   /* a HUD draw that is one small triangle: a tile of a menu background pattern (hud_layout leaves it stretched over the whole screen) */
+	uint8_t hud_mover;   /* a HUD draw that wasn't exactly here last frame (hud_motion): a note on its way, an animation -- never grouped with what stands still */
+	uint32_t hud_key;    /* what the HUD draw is, wherever it is: its programs, texture, vertex count and size (hud_motion) */
 	uint8_t mv;   /* drawn again in the motion pass (RECOMP_MV: an opaque, depth-writing draw of the main scene) */
 	UsseDrawUniforms pvu;   /* the motion pass's second uniform block: vu with the same draw's SA of the previous frame (mv_prev) */
 } BatchDraw;
@@ -4582,7 +4587,88 @@ static void hud_band(float t, int axis) {
 	}
 	free(idx);
 }
+/* which HUD draws move: a draw (hud_key) at exactly the place it was last frame stands still; anything else -- a note on its
+ * way to its button, a judgement popping, a trail -- moves. hud_layout groups only like with like: a note passing over a
+ * panel, a lane's frame or the gauge joined that group while it was inside it and took the group's centre for its own, and
+ * jumped as it came in and went out (Persona Dancing at 4:3, 16:10, 21:9, 2026-12-16). Counted over the whole frame, every
+ * batch of it, against the last frame's */
+#define HUD_MOTION_N 8192
+static uint64_t hud_mot_cur[HUD_MOTION_N], hud_mot_last[HUD_MOTION_N]; static uint64_t hud_mot_frame = ~0ull;
+static uint64_t hud_fp(const BatchDraw *B) {
+	uint32_t x0, y0, x1, y1; memcpy(&x0, &B->hud_b[0], 4); memcpy(&x1, &B->hud_b[1], 4); memcpy(&y0, &B->hud_b[2], 4); memcpy(&y1, &B->hud_b[3], 4);
+	uint64_t h = 1469598103934665603ull; const uint32_t parts[5] = { B->hud_key, x0, x1, y0, y1 };
+	for (int i = 0; i < 5; i++) { h ^= parts[i]; h *= 1099511628211ull; }
+	return h | 1;   /* (0: an empty slot) */
+}
+static int hud_mot_has(const uint64_t *tab, uint64_t f) {
+	for (uint32_t i = (uint32_t)(f >> 7) & (HUD_MOTION_N - 1), n = 0; n < HUD_MOTION_N; i = (i + 1) & (HUD_MOTION_N - 1), n++) { if (!tab[i]) return 0; if (tab[i] == f) return 1; }
+	return 0;
+}
+static void hud_mot_add(uint64_t *tab, uint64_t f) {
+	for (uint32_t i = (uint32_t)(f >> 7) & (HUD_MOTION_N - 1), n = 0; n < HUD_MOTION_N / 2; i = (i + 1) & (HUD_MOTION_N - 1), n++) { if (tab[i] == f) return; if (!tab[i]) { tab[i] = f; return; } }
+}
+/* ...by kind, not draw by draw, and for good: a song's HUD moves at the game's 30 updates a second, so at 60 frames a note
+ * stood still every other frame -- judged frame by frame it went from moving to still and back, grouped and not, and jumped
+ * every other frame. A kind of draw (hud_key) that has moved moves from then on: the song's progress marker, which steps
+ * along its bar every few seconds, went back to its bar's group in between and was nudged 1% of the screen each time */
+static uint32_t hud_kind_key[4096]; static uint64_t hud_kind_moved[4096]; static uint8_t hud_kind_used[4096];
+static uint64_t *hud_kind(uint32_t key) {   /* the frame (+1) this kind last moved, 0 never: its slot, made on first sight */
+	for (uint32_t i = (key * 2654435761u) >> 20, n = 0; n < 4096; i = (i + 1) & 4095, n++) {
+		if (!hud_kind_used[i]) { hud_kind_used[i] = 1; hud_kind_key[i] = key; hud_kind_moved[i] = 0; return &hud_kind_moved[i]; }
+		if (hud_kind_key[i] == key) return &hud_kind_moved[i];
+	}
+	return 0;   /* (full: every kind moves) */
+}
+static void hud_motion(const int *idx, int n) {
+	extern uint64_t display_frames(void); const uint64_t fr = display_frames() + 1;   /* (+1: 0 is an empty slot) */
+	if (fr != hud_mot_frame) {
+		if (fr == hud_mot_frame + 1) memcpy(hud_mot_last, hud_mot_cur, sizeof hud_mot_cur); else memset(hud_mot_last, 0, sizeof hud_mot_last);
+		memset(hud_mot_cur, 0, sizeof hud_mot_cur); hud_mot_frame = fr;
+	}
+	for (int a = 0; a < n; a++) {   /* this batch's moves first, then each draw's verdict by its kind */
+		BatchDraw *B = &batch.d[idx[a]]; const uint64_t f = hud_fp(B);
+		if (!hud_mot_has(hud_mot_last, f)) { uint64_t *m = hud_kind(B->hud_key); if (m) *m = fr; }
+		hud_mot_add(hud_mot_cur, f);
+	}
+	for (int a = 0; a < n; a++) { BatchDraw *B = &batch.d[idx[a]]; uint64_t *m = hud_kind(B->hud_key); B->hud_mover = !m || *m; }
+}
+/* RECOMP_HUD_LOG=1, in play, in the frames RECOMP_SHOT_FROM..RECOMP_SHOT_TO (all when unset): a line a HUD draw -- frame, what
+ * it is, whether it moves, its own box, its group's, and where it landed (the centre and width after the layout, as NDC of the
+ * screen) -- for tools/hud_trace.py to follow each note from frame to frame */
+static int hud_trace_on(void) {
+	static int on = -1; static long from = -1, to = -1;
+	if (on < 0) { const char *e = getenv("RECOMP_HUD_LOG"); on = e && atoi(e) == 1;
+		if (getenv("RECOMP_SHOT_FROM")) from = atol(getenv("RECOMP_SHOT_FROM")); if (getenv("RECOMP_SHOT_TO")) to = atol(getenv("RECOMP_SHOT_TO")); }
+	if (!on) return 0;
+	extern uint64_t display_frames(void); const long fr = (long)display_frames();
+	return (from < 0 || fr >= from) && (to < 0 || fr <= to);
+}
+static void hud_layout_body(void);
 static void hud_layout(void) {
+	const int tr = (window_aspect_widen() >= 1.01f || window_aspect_taller() >= 1.01f) && play_hud() && hud_trace_on();
+	static float vx0[4096], vw0[4096];
+	if (tr) for (int i = 0; i < batch.n && i < 4096; i++) { vx0[i] = batch.d[i].vp.x; vw0[i] = batch.d[i].vp.w; }
+	hud_layout_body();
+	if (!tr) return;
+	extern uint64_t display_frames(void); const unsigned long fr = (unsigned long)display_frames();
+	for (int i = 0; i < batch.n && i < 4096; i++) {
+		const BatchDraw *B = &batch.d[i]; if (!B->hud || vw0[i] <= 0) continue;
+		const float c = 0.5f * (B->hud_b[0] + B->hud_b[1]), w = B->hud_b[1] - B->hud_b[0];
+		/* where NDC c lands now, as NDC of the viewport it had (the screen's): the same formula for any mix of moves and scales */
+		const float px = B->vp.x + 0.5f * (c + 1.0f) * B->vp.w, fc = 2.0f * (px - vx0[i]) / vw0[i] - 1.0f, fw = w * B->vp.w / vw0[i];
+		fprintf(stderr, "hudt %lu %08x %d %.4f %.4f %.4f %.4f %.4f %.4f %.4f\n", fr, B->hud_key, B->hud_mover, B->hud_b[0], B->hud_b[1], B->hud_b[2], B->hud_b[3], fc, fw,
+		        B->vu.clip_y[2] != 0.0f ? 1.0f / (1.0f + B->vu.clip_y[2]) : 1.0f);
+	}
+}
+/* a draw that holds nothing in its group: what joins two places -- a hold note's trail out from the middle, a bar from lane
+ * to lane (scaled with the positions, below) -- and a lane (over half the screen tall). A note riding a hold's trail took
+ * the trail's group and landed off its own place, 0.08 of the screen, and snapped back as it left (Persona 3 Dancing at
+ * 4:3 and 20:9, 2026-12-16) */
+static int hud_no_container(const float *B) {
+	const float bw = B[1] - B[0], bh = B[3] - B[2], bc = 0.5f * (B[0] + B[1]);
+	return (B[0] < -0.4f && B[1] > 0.4f && bh < 0.3f) || (fabsf(bc) > 0.15f && bw > 0.25f && bh > 0.15f && bh < 1.0f) || bh > 1.0f;
+}
+static void hud_layout_body(void) {
 	const float k = window_aspect_widen(), t = window_aspect_taller();
 	if (t >= 1.01f) { extern int display_in_gameplay(void); if (hud_mode_cur == 1 || !play_hud()) { hud_band(t, 1); return; } }
 	if (k >= 1.01f) { extern int display_in_gameplay(void); if (hud_mode_cur == 1 || !play_hud()) { hud_band(k, 0); return; } }
@@ -4594,12 +4680,20 @@ static void hud_layout(void) {
 	for (int i = 0; i < batch.n; i++) if (batch.d[i].hud) { if (n < HUD_MAX) idx[n++] = i; nall++; }
 	{ static int said; if (nall > HUD_MAX && !said++) fprintf(stderr, "    gpu: hud_layout: %d HUD draws in a batch, past its %d\n", nall, (int)HUD_MAX); }
 	if (!n || (k < 1.01f && t < 1.01f)) return;
+	hud_motion(idx, n);
+	/* only what stands still is grouped: a moving draw goes through the one mapping by its own centre, where its button and its
+	 * lane are. Grouped with other moving draws (the ring the notes come out of, a button's pulsing layers) it was placed by a
+	 * box that changed as they animated, and wobbled and jumped (Persona 3 Dancing at 4:3, 2026-12-16) */
+	#define SAME_MOTION(x, y) (!batch.d[idx[x]].hud_mover && !batch.d[idx[y]].hud_mover)
+	#define MOVES(x) (batch.d[idx[x]].hud_mover)
 	for (int a = 0; a < n; a++) {   /* containment: the largest earlier draw holding 60% of this one's box -- a panel's contents
 		 * come after it; what was drawn before is behind it (Uncharted's main-menu labels under a dialog, which went with it) */
 		const float *A = batch.d[idx[a]].hud_b; float areaA = (A[1] - A[0]) * (A[3] - A[2]), best = 0; par[a] = a;
+		if (MOVES(a)) continue;
 		for (int c = 0; c < a; c++) {
+			if (MOVES(c)) continue;
 			const float *C = batch.d[idx[c]].hud_b; float areaC = (C[1] - C[0]) * (C[3] - C[2]);
-			if (areaC <= areaA || areaC <= best) continue;
+			if (areaC <= areaA || areaC <= best || hud_no_container(C)) continue;
 			float ix = fminf(A[1], C[1]) - fmaxf(A[0], C[0]), iy = fminf(A[3], C[3]) - fmaxf(A[2], C[2]);
 			if (ix > 0 && iy > 0 && ix * iy >= 0.6f * areaA) { par[a] = c; best = areaC; }
 			else if (areaA <= 0 && A[0] >= C[0] && A[1] <= C[1] && A[2] >= C[2] && A[3] <= C[3]) { par[a] = c; best = areaC; }   /* (a degenerate box: a point or a line inside) */
@@ -4612,7 +4706,7 @@ static void hud_layout(void) {
 	/* a panel drawn as two halves meeting at the centre line is one group (Uncharted's dialogs: two mirrored quads, each
 	 * reaching past its screen edge with transparent margin -- anchored to their edges, the dialog split in two on an
 	 * ultrawide, its buttons with it; captures frame_1074 and frame_1853, 2026-10-22) */
-	for (int a = 0; a < n; a++) if (par[a] == a) for (int c = 0; c < n; c++) if (c != a && par[c] == c) {
+	for (int a = 0; a < n; a++) if (par[a] == a) for (int c = 0; c < n; c++) if (c != a && par[c] == c && SAME_MOTION(a, c)) {
 		const float *A = g[a], *C = g[c], hmin = fminf(A[3] - A[2], C[3] - C[2]), oy = fminf(A[3], C[3]) - fmaxf(A[2], C[2]);
 		if (fabsf(A[1] - C[0]) > 0.04f || fabsf(A[1]) > 0.06f || A[0] > -0.2f || C[1] < 0.2f || oy < 0.5f * hmin) continue;
 		if (fabsf(A[2] - C[2]) > 0.03f || fabsf(A[3] - C[3]) > 0.03f) continue;   /* mirrored halves share their top and bottom: not a neighbour that happens to touch the centre (Uncharted's chapter cards under its dialog) */
@@ -4623,7 +4717,7 @@ static void hud_layout(void) {
 	for (int a = 0; a < n; a++) if (par[a] == a) { edge[a] = g[a][0] < -0.88f && g[a][1] < 0 ? -1 : g[a][1] > 0.88f && g[a][0] > 0 ? 1 : 0; anc[a] = 0; }
 	for (int pass = 0, changed = 1; changed && pass < 16; pass++) {   /* a row beside an edge group: the same edge */
 		changed = 0;
-		for (int a = 0; a < n; a++) if (par[a] == a && !edge[a] && !(g[a][0] < 0 && g[a][1] > 0)) for (int c = 0; c < n; c++) if (par[c] == c && edge[c]) {
+		for (int a = 0; a < n; a++) if (par[a] == a && !edge[a] && !(g[a][0] < 0 && g[a][1] > 0)) for (int c = 0; c < n; c++) if (par[c] == c && edge[c] && SAME_MOTION(a, c)) {
 			const float *A = g[a], *C = g[c];
 			/* neighbours: side by side (or one above the other) -- from touching, a sliver of overlap included, to a small
 			 * gap -- and lined up over half the smaller one's height (width); a wide overlap (subtitles across the
@@ -6400,7 +6494,13 @@ void gfx_gpu_draw(const GfxDraw *d) {
 	}
 	b->pipe = pipe; b->stencil_ref = d->stencil_ref; b->indexed = indexed; b->nsbuf = vs->nldst || vs_layout_uniform() ? 2 : 1; b->ntsb = ntsb; b->qslot = -1;
 	b->hud = scene_hud && d->viewport_set && !d->viewport_disabled && vp2.w > 0 && hud_classify(d, b->hud_b);   /* the HUD at its native shape (hud_layout, at the flush) */
-	if (b->hud) lane_note(b->hud_b);
+	if (b->hud) {
+		lane_note(b->hud_b);
+		uint32_t h = 2166136261u; const uint32_t parts[6] = { d->vprog, d->fprog, (uint32_t)(uintptr_t)d->tex[0].data, d->count,
+			(uint32_t)lrintf((b->hud_b[1] - b->hud_b[0]) * 2000.0f), (uint32_t)lrintf((b->hud_b[3] - b->hud_b[2]) * 2000.0f) };
+		for (int i = 0; i < 6; i++) { h ^= parts[i]; h *= 16777619u; }
+		b->hud_key = h;
+	}
 	b->hud_tile = b->hud && d->count == 3 && b->hud_b[1] - b->hud_b[0] < 0.15f && b->hud_b[3] - b->hud_b[2] < 0.15f;
 	/* a narrower aspect's menus: their 3D (the characters of the title, the track select, the dance settings) draws through the
 	 * pack's camera hook with a view t times taller, and lands well below where 16:9 had it against the menu, which the HUD
