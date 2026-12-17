@@ -78,7 +78,8 @@ const uint8_t dxbc_fragment[744]  = {
 
 #ifdef __APPLE__
 #include <TargetConditionals.h>
-#if TARGET_OS_MAC
+#if TARGET_OS_OSX || TARGET_OS_IPHONE   /* (Encore: iOS too, for the MSL source below -- TARGET_OS_MAC is 1 on iOS as well, and its
+                                       * macOS metallib took the iPhone's place; the iOS metallib further down is built for iOS 18) */
 const uint8_t metallib_vertex[3892]  = {
     77,84,76,66,1,128,2,0,7,0,0,129,14,0,0,0,52,15,0,0,0,0,0,0,88,0,0,0,0,0,0,0,123,0,0,0,0,0,0,0,219,0,0,0,0,0,0,0,49,0,0,0,0,0,0,0,12,1,0,0,0,0,0,0,8,0,0,0,0,0,0,0,20,1,0,0,0,0,0,0,32,
     14,0,0,0,0,0,0,1,0,0,0,123,0,0,0,78,65,77,69,6,0,109,97,105,110,48,0,84,89,80,69,1,0,0,72,65,83,72,32,0,62,81,190,157,8,240,236,158,164,213,65,62,170,226,96,136,231,243,238,160,100,

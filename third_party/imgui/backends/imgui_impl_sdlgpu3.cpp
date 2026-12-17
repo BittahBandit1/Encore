@@ -467,6 +467,9 @@ static void ImGui_ImplSDLGPU3_CreateShaders()
     else
     {
         SDL_GPUShaderFormat supported_formats = SDL_GetGPUShaderFormats(v->Device);
+#if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
+        if (supported_formats & SDL_GPU_SHADERFORMAT_MSL) supported_formats &= ~SDL_GPU_SHADERFORMAT_METALLIB;   // (Encore: iOS compiles the MSL source -- any iOS version)
+#endif
         if (supported_formats & SDL_GPU_SHADERFORMAT_METALLIB)
         {
             // Using metallib blobs (macOS 14+, iOS)

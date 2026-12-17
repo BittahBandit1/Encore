@@ -30,10 +30,15 @@ Each build is numbered (`-b<N>`).
 - Install the APK. Each game is its own app (`io.github.bittahbandit1.encore.<title>`), signed with
   `<library>/ports/android/encore-debug.keystore`. Keep that file: an APK signed with another key won't install over
   an older one.
-- Copy what's in the port's `data` folder into the device's `Android/data/<package>/files/`: USB file transfer works,
-  or `adb push data/. /sdcard/Android/data/<package>/files/`. `pipeline/port_device.py push <title>` copies only the files
-  that changed.
-- Saves, settings, shader caches and `session.log` are written in that same folder.
+- Copy what's in the port's `data` folder into the device's `Documents/Encore/<title>/` (for example
+  `Documents/Encore/PCSE01274`): USB file transfer works, or `adb push data/. /sdcard/Documents/Encore/<title>/`.
+  `pipeline/port_device.py push <title>` copies only the files that changed.
+- On its first start the app asks for **All files access** (Android 11+; Android 10 asks for storage), which it needs to
+  read files copied into Documents. `port_device.py push` and `start` grant it over USB.
+- Saves, settings, shader caches and `session.log` are written in that same folder, so they stay when the app is
+  uninstalled and are easy to back up.
+- A copy in the app's private folder (`Android/data/<package>/files/`, where ports went before) keeps working until there's
+  one in Documents. `port_device.py push` copies the saves from it to Documents once and leaves the originals.
 - Rendering is SDL_GPU on Vulkan. API 29 (Android 10) or newer, arm64.
 
 ### iOS / iPadOS

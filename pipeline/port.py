@@ -1,18 +1,23 @@
 """port.py: a game made for a phone, handheld or tablet -- `vitarecomp port <title> <android|ios> [--no-data]` builds the
 game's program for the device (runtime/build.py TARGET=android|ios) and then packs it here:
 
-  android   <library>/ports/android/<title>/
+Finished builds go to Encore Builds/<target>/<title>/ beside the Encore folder (ENCORE_BUILDS: elsewhere) -- the disk the
+repository is on, not the library's: an IPA is gigabytes a build. The library keeps what is only hard links or small:
+
+  android   <Encore Builds>/android/<title>/
               Encore-<title>-b<N>.apk      the game's code and SDL (an APK of its own per game: <package> below), debug-signed
                                            with <library>/ports/android/encore-debug.keystore -- keep it, or a newer APK won't
                                            install over an older one
-              data/                        its data folder (runtime/platform/mobile_main.c): copied to the device's
-                                           Android/data/<package>/files/ -- USB file transfer, or `adb push data/. <that>`
-  ios       <library>/ports/ios/<title>/
+            <library>/ports/android/<title>/data/   its data folder (runtime/platform/mobile_main.c): copied to the device's
+                                           Documents/Encore/<title>/ -- USB file transfer, or `adb push data/. <that>`; the
+                                           app asks for All files access to read it
+  ios       <Encore Builds>/ios/<title>/
               Encore-<title>-b<N>.ipa / .tipa   the app, ad hoc signed with the entitlements a big game needs (TrollStore
                                            keeps them; SideStore and AltStore re-sign without them), its data folder inside
                                            (--no-data: without -- the data folder goes in Files > On My iPhone > <app> > game)
 
-The newest of each is copied to ~/Downloads/Encore too (ENCORE_PORT_OUT: elsewhere), to AirDrop or install from there.
+Only the newest of each is kept. (Builds before this went to ~/Downloads/Encore and the library too: removed there as
+the next is made.)
 Everything made here is the player's own game -- code and data -- for their own devices: never shared.
 """
 import json
@@ -39,6 +44,30 @@ def run(argv, **kw):
     if r.returncode and kw.get("capture_output"): sys.stdout.write((r.stdout or b"").decode(errors="replace")[-4000:] + (r.stderr or b"").decode(errors="replace")[-4000:])
     if r.returncode: die(f"{os.path.basename(str(argv[0]))} failed ({r.returncode}): " + " ".join(str(a) for a in argv[1:])[:400])
     return r
+
+
+def builds_dir(target, title):
+    """where a finished build goes: Encore Builds/<target>/<title> beside the repository (ENCORE_BUILDS: another root)"""
+    d = os.path.join(os.environ.get("ENCORE_BUILDS") or os.path.join(os.path.dirname(ROOT), "Encore Builds"), target, title)
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def clear_old(title, exts):
+    """the earlier builds of this game, by name: only Encore-<title>-b<N> files of these kinds (in the builds folder, the
+    library's port folder and ~/Downloads/Encore, where they went before -- remove_builds), never anything else"""
+    pat = re.compile(r"^Encore-" + re.escape(title) + r"-b\d+(-nodata)?\.(" + "|".join(e.lstrip(".") for e in exts) + r")(\.part)?$")
+    return pat
+
+
+def remove_builds(dirs, title, exts, keep=()):
+    pat = clear_old(title, exts); n = 0
+    for d in dirs:
+        if not os.path.isdir(d): continue
+        for f in os.listdir(d):
+            p = os.path.join(d, f)
+            if pat.match(f) and p not in keep and os.path.isfile(p): os.remove(p); n += 1
+    return n
 
 
 def package_id(title): return "io.github.bittahbandit1.encore." + re.sub(r"[^a-z0-9_]", "_", title.lower())
@@ -172,7 +201,11 @@ def android(game, prog, dest, with_data=True):
   <uses-feature android:name="android.software.leanback" android:required="false"/>
   <uses-permission android:name="android.permission.INTERNET"/>
   <uses-permission android:name="android.permission.VIBRATE"/>
-  <application android:label="{label}" android:icon="@mipmap/ic_launcher" android:allowBackup="false" android:hardwareAccelerated="true"
+  <!-- the game's folder is Documents/Encore/<title> (mobile_main.c): All files access (Android 11+), the storage permission before -->
+  <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
+  <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
+  <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
+  <application android:label="{label}" android:icon="@mipmap/ic_launcher" android:allowBackup="false" android:hardwareAccelerated="true" android:requestLegacyExternalStorage="true"
       android:extractNativeLibs="true" android:appCategory="game" android:isGame="true" android:largeHeap="true"
       android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
     <activity android:name="org.libsdl.app.SDLActivity" android:exported="true" android:label="{label}"
@@ -211,18 +244,18 @@ def android(game, prog, dest, with_data=True):
     if not os.path.isfile(ks):   # (made once: an APK signed with another key won't install over this one)
         run([keytool, "-genkeypair", "-keystore", ks, "-storepass", "android", "-keypass", "android", "-alias", "encore", "-keyalg", "RSA",
              "-keysize", "2048", "-validity", "10000", "-dname", "CN=Encore (debug)"], env=jenv, capture_output=True)
-    apk = os.path.join(dest, f"Encore-{game['title']}-b{n}.apk")
+    out = builds_dir("android", game["title"])
+    apk = os.path.join(out, f"Encore-{game['title']}-b{n}.apk")
     run([os.path.join(bt, "apksigner"), "sign", "--ks", ks, "--ks-pass", "pass:android", "--key-pass", "pass:android", "--ks-key-alias", "encore",
          "--v4-signing-enabled", "false", "--out", apk, aligned], env=jenv)
-    for old in os.listdir(dest):   # (the earlier builds' APKs: the newest stays)
-        if old.endswith(".apk") and old != os.path.basename(apk): os.remove(os.path.join(dest, old))
+    remove_builds([out, dest, os.path.join(os.path.expanduser("~"), "Downloads", "Encore")], game["title"], [".apk"], keep=(apk,))   # (the earlier ones: the newest stays)
     shutil.rmtree(work, ignore_errors=True)
-    pub = publish(apk, f"Encore-{game['title']}-b")
-    say(f"android: {apk} ({os.path.getsize(apk) / 1048576:.0f} MB, package {pkg}, build {n}); also {pub}")
+    say(f"android: {apk} ({os.path.getsize(apk) / 1048576:.0f} MB, package {pkg}, build {n})")
     if with_data:
         d = data_folder(game, os.path.join(dest, "data"))
         say(f"android: data folder {d} ({tree_size(d) / 1073741824:.2f} GB): copy what's IN it to the device's "
-            f"Android/data/{pkg}/files/ (USB file transfer, or: adb push \"{d}/.\" /sdcard/Android/data/{pkg}/files/)")
+            f"Documents/Encore/{game['title']}/ (USB file transfer, or: adb push \"{d}/.\" /sdcard/Documents/Encore/{game['title']}/); "
+            f"the app asks for All files access to read it")
     with open(os.path.join(dest, "port.json"), "w") as f: json.dump({"package": pkg, "build": n, "apk": apk, "data": os.path.join(dest, "data"), "out": game["out"]}, f)
     return apk
 
@@ -239,13 +272,12 @@ def ios(game, prog, dest, with_data=True):
     os.makedirs(dest, exist_ok=True)
     n = build_number(os.path.dirname(dest)); bid = package_id(game["title"])
     minos = os.environ.get("ATIV_IOS_MIN") or "15.0"
+    # the app is put together in the library (hard links to the game's data: no second copy), the IPA written to the builds folder
     work = os.path.join(dest, "ipa-work"); shutil.rmtree(work, ignore_errors=True)
-    for old in os.listdir(dest):   # (the earlier builds first: the room for this one)
-        if old.endswith((".ipa", ".tipa", ".part")): os.remove(os.path.join(dest, old))
-    for old in os.listdir(pub_dir()):
-        if old.startswith(f"Encore-{game['title']}-b") and old.endswith((".ipa", ".tipa")): os.remove(os.path.join(pub_dir(), old))
+    out = builds_dir("ios", game["title"])
+    remove_builds([out, dest, os.path.join(os.path.expanduser("~"), "Downloads", "Encore")], game["title"], [".ipa", ".tipa"])   # (the earlier builds first: the room for this one)
     need = (tree_size(os.path.join(game["out"], "fs", "app0")) / 1073741824 if with_data else 0) + 0.5
-    if free_gb(dest) < need: die(f"only {free_gb(dest):.1f} GB free; the IPA needs about {need:.1f} GB (--no-data: without the game's data, a few MB)")
+    if free_gb(out) < need: die(f"only {free_gb(out):.1f} GB free in {out}; the IPA needs about {need:.1f} GB (--no-data: without the game's data, a few MB)")
     app = os.path.join(work, "Payload", "Encore.app"); os.makedirs(app)
     exe = os.path.join(app, "Encore"); shutil.copyfile(prog, exe); os.chmod(exe, 0o755)
     # iOS 27's rule for an app linked against its SDK: the UIScene life cycle, which SDL's app delegate doesn't adopt yet; the
@@ -288,7 +320,7 @@ def ios(game, prog, dest, with_data=True):
                        "get-task-allow": True, "application-identifier": bid}, f)
     run(["codesign", "-f", "-s", "-", "--entitlements", ent, "--timestamp=none", "--generate-entitlement-der", app])
     base = f"Encore-{game['title']}-b{n}" + ("" if with_data else "-nodata")
-    ipa = os.path.join(dest, base + ".ipa")
+    ipa = os.path.join(out, base + ".ipa")
     with zipfile.ZipFile(ipa + ".part", "w", zipfile.ZIP_DEFLATED, allowZip64=True) as z:
         for dp, dns, fs in os.walk(os.path.join(work, "Payload")):
             for f in sorted(fs):
@@ -299,9 +331,8 @@ def ios(game, prog, dest, with_data=True):
                 with open(p, "rb") as src, z.open(zi, "w", force_zip64=True) as dst: shutil.copyfileobj(src, dst, 1 << 22)
     os.replace(ipa + ".part", ipa)
     shutil.rmtree(work, ignore_errors=True)
-    tipa = os.path.join(dest, base + ".tipa")   # (TrollStore opens a .tipa straight from AirDrop: the same file, linked)
+    tipa = os.path.join(out, base + ".tipa")   # (TrollStore opens a .tipa straight from AirDrop: the same file, linked)
     try: os.link(ipa, tipa)
     except OSError: shutil.copyfile(ipa, tipa)
-    pub = publish(tipa, f"Encore-{game['title']}-b{n}.t"); publish(ipa, f"Encore-{game['title']}-b{n}.i")
-    say(f"ios: {ipa} ({os.path.getsize(ipa) / 1048576:.0f} MB, {bid}, build {n}); also {pub} and the .ipa beside it")
+    say(f"ios: {ipa} ({os.path.getsize(ipa) / 1048576:.0f} MB, {bid}, build {n}), and the .tipa beside it")
     return ipa

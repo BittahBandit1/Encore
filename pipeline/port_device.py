@@ -37,13 +37,41 @@ def info(title):
     return json.load(open(f))
 
 
-def remote_dir(pkg): return f"/sdcard/Android/data/{pkg}/files"
+def remote_dir(pkg):
+    """the game's folder on the device: Documents/Encore/<title> (mobile_main.c) -- the title from the package's last part"""
+    return f"/sdcard/Documents/Encore/{pkg.rsplit('.', 1)[-1].upper()}"
+
+
+def private_dir(pkg): return f"/sdcard/Android/data/{pkg}/files"   # (where ports went before: mobile_main.c uses it while Documents has no copy)
+
+
+def grant_files(pkg):
+    """All files access for the app (Android 11+), as the player would allow it in Settings; Android 10: the storage
+    permission -- so a test run doesn't stop at the app's request for it"""
+    adb("shell", "appops", "set", "--uid", pkg, "MANAGE_EXTERNAL_STORAGE", "allow", check=False, capture=True)
+    adb("shell", "pm", "grant", pkg, "android.permission.WRITE_EXTERNAL_STORAGE", check=False, capture=True)
+    adb("shell", "pm", "grant", pkg, "android.permission.READ_EXTERNAL_STORAGE", check=False, capture=True)
+
+
+def move_saves(pkg, rd):
+    """once: the saves the game made in its private folder (where ports went before) copied to Documents -- fs/<dev> folders
+    other than the game's own, the .device-backup ones too; the private folder's copies are left where they are"""
+    old = private_dir(pkg)
+    r = adb("shell", f"ls {old}/fs 2>/dev/null", capture=True, check=False)
+    for dev in (r.stdout or b"").decode(errors="replace").split():
+        if dev in ("app0", "addcont0"): continue
+        t = adb("shell", f"[ -d {old}/fs/{dev} ] && [ ! -L {old}/fs/{dev} ] && echo dir; [ -e {rd}/fs/{dev} ] && echo there", capture=True, check=False).stdout or b""
+        if b"dir" not in t or b"there" in t: continue
+        adb("shell", "mkdir", "-p", f"{rd}/fs"); adb("shell", "cp", "-r", f"{old}/fs/{dev}", f"{rd}/fs/")
+        print(f"saves: fs/{dev} copied from the app's private folder to Documents (the private copy kept)")
 
 
 def push(title):
     """the data folder, file by file where size differs (adb push of gigabytes each time is minutes)"""
     p = info(title); pkg = p["package"]; d = p["data"]; rd = remote_dir(pkg)
     adb("shell", "mkdir", "-p", rd)
+    grant_files(pkg)
+    move_saves(pkg, rd)
     r = adb("shell", f"cd {rd} && find . -type f -exec stat -c '%s %n' {{}} +", capture=True, check=False)
     have = {}
     for line in (r.stdout or b"").decode(errors="replace").splitlines():
@@ -89,7 +117,7 @@ def main(argv):
     if a == "install": adb("install", "-r", "-d", p["apk"]); print(f"installed {os.path.basename(p['apk'])}")
     elif a == "push": push(title)
     elif a == "start":
-        adb("shell", "am", "force-stop", pkg); adb("logcat", "-c", check=False)
+        adb("shell", "am", "force-stop", pkg); adb("logcat", "-c", check=False); grant_files(pkg)
         adb("shell", "monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1", capture=True); print(f"started {pkg}")
     elif a == "stop": adb("shell", "am", "force-stop", pkg); print(f"stopped {pkg}")
     elif a == "env":   # the next launch's extra settings (mobile_main.c reads launch_env.txt): the file the runner checked, empty clears
@@ -100,6 +128,8 @@ def main(argv):
     elif a == "log":
         r = adb("shell", "cat", f"{remote_dir(pkg)}/session.log", capture=True, check=False)
         txt = (r.stdout or b"").decode(errors="replace")
+        if not txt.strip():   # (an install still on the private folder: mobile_main.c's fallback)
+            r = adb("shell", "cat", f"{private_dir(pkg)}/session.log", capture=True, check=False); txt = (r.stdout or b"").decode(errors="replace")
         lc = adb("logcat", "-d", "-t", "400", capture=True, check=False, timeout=60)
         lct = (lc.stdout or b"").decode(errors="replace")
         if len(argv) > 2:
