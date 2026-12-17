@@ -139,6 +139,17 @@ def data_folder(game, dst):
     return dst
 
 
+def launch_ini(game, d):
+    """launch.ini in the game's own folder (the Android builder app's: the game plays from where it was built, its images and
+    fs/ beside it), and the pack's shipped shader recipes copied in"""
+    lines = [f"title={game['title']}", f"name={game['name']}", f"image={os.path.basename(game['image'])}", f"entry={game['entry']}"]
+    if game["modules"]: lines.append("modules=" + ",".join(os.path.basename(m) for m in game["modules"]))
+    lines += [f"env={k}={v}" for k, v in game["env"]]
+    if game["shaders"]: shutil.copyfile(game["shaders"], os.path.join(d, os.path.basename(game["shaders"])))
+    with open(os.path.join(d, "launch.ini.new"), "w", encoding="utf-8", newline="\n") as f: f.write("\n".join(lines) + "\n")
+    os.replace(os.path.join(d, "launch.ini.new"), os.path.join(d, "launch.ini"))
+
+
 def tree_size(p):
     n = 0
     for dp, _, fs in os.walk(p):

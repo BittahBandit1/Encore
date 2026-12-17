@@ -583,6 +583,12 @@ def cmd_build(g, mode):
 def cmd_port(g, target, args):
     """the game built for a phone or tablet (runtime/build.py TARGET=android|ios) and packed by pipeline/port.py"""
     import port
+    # device: built on the phone itself (the Android builder app sets ATIV_ANDROID_ON_DEVICE and its compiler): the program
+    # beside the game's code, launch.ini written into the game's own folder (its data, played where it is: nothing copied)
+    on_device = target == "device"
+    if on_device:
+        if ENV.get("ATIV_ANDROID_ON_DEVICE") != "1": die("vitarecomp port <title> device: on the phone, from the Android builder app")
+        target = "android"
     if target not in ("android", "ios"): die("vitarecomp port <title> android|ios [--no-data]")
     if not os.path.isfile(os.path.join(g.OUT, g.BASE + ".c")): die(f"{g.T}: not recompiled yet (vitarecomp recompile {g.T})")
     run_env = " ".join(x for x in (g.RUN_ENV, ENV.get("BUILD_EXTRA_ENV") or "") if x)
@@ -598,6 +604,10 @@ def cmd_port(g, target, args):
             "shaders": shipped if os.path.isfile(shipped) else "",
             # (the play settings vitarecomp run adds beside the pack's RUN_ENV, which the build carries)
             "env": [("RECOMP_LOG", "0"), ("RECOMP_HITCH_LOG", "50")] + [tuple(w.split("=", 1)) for w in (ENV.get("EXTRA_ENV") or "").split() if "=" in w]}
+    if on_device:
+        port.launch_ini(game, g.OUT)
+        with open(os.path.join(g.OUT, ".built_version"), "w", newline="\n") as f: f.write(tools_version() + "\n")
+        say(f"{g.T}: built on this device: {prog}"); return
     dest = os.path.join(DUMP, "ports", target, g.T)
     (port.android if target == "android" else port.ios)(game, prog, dest, with_data="--no-data" not in args)
 

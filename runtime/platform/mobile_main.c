@@ -170,6 +170,14 @@ static void android_title(const char *ext, char *out, size_t n) {
 
 static int find_dirs(void) {
 #ifdef __ANDROID__
+	/* the Android builder app's game: built on the phone and played where it was built (its folder in the app's own
+	 * storage, launch.ini there), named by the app before SDL starts */
+	const char *built = getenv("ENCORE_DATA_DIR");
+	if (built && built[0]) {
+		snprintf(data_dir, sizeof data_dir, "%s", built); snprintf(work_dir, sizeof work_dir, "%s", built);
+		strip_slash(data_dir); strip_slash(work_dir);
+		return 0;
+	}
 	const char *ext = SDL_GetAndroidExternalStoragePath();
 	char p[1200], t[64], docs[900];
 	android_title(ext, t, sizeof t); android_documents(docs, sizeof docs);

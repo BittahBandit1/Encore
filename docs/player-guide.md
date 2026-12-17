@@ -43,6 +43,18 @@ their downloads are out.
    Permissions (or `chmod +x` on it).
 2. Open it. On a Steam Deck, in Desktop Mode, add it to Steam as a non-Steam game, then start it from Game Mode.
 
+**On Android (pre-release, untested)**
+
+Android has its own download, **Encore Builder**: an app with no game inside that builds your games on the phone itself.
+Arm64, Android 10 or newer, with Vulkan; a few gigabytes free per game.
+
+1. Install the `.apk` (allow installing from your browser or file manager when Android asks).
+2. Open it and allow **All files access** when it asks: it reads your files from `Documents/Encore/Import`.
+3. Put your PS Vita system software update file (`PSVUPDAT.PUP`) and your game (a game folder copied from your Vita, or
+   a PKG with its licence file beside it) in `Documents/Encore/Import`, then tap **Build**. The first build of a game
+   takes a long time: keep the app open and the phone charging.
+4. When it says the game is ready, tap **Play**.
+
 Encore keeps your games, builds and saves in its library, a folder apart from the install, so replacing the install
 never touches them: `~/Library/Application Support/ProjectNativ/Nativ/library` on a Mac,
 `%LOCALAPPDATA%\ProjectNativ\Nativ\library` on Windows and `~/.local/share/ProjectNativ/Nativ/library` on Linux. (The

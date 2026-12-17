@@ -109,6 +109,11 @@ def main(argv):
     mods = argv[2:] or (ENV.get("RECOMP_MODULE_BASES") or "").split()
     WIN = HOSTED_WINDOWS or ENV.get("TARGET") == "windows"
     ANDROID, IOS = ENV.get("TARGET") == "android", ENV.get("TARGET") == "ios"
+    # ATIV_ANDROID_ON_DEVICE=1: built on the phone itself (the Android builder app: runtime/platform/android/builder): its
+    # clang and lld (CC, CXX), the target and sysroot flags every compile and the link take (ATIV_ANDROID_TARGET_FLAGS), and
+    # SDL3/FFmpeg in ATIV_ANDROID_TOOLCHAIN as the Mac's toolchain lays them out
+    ON_DEVICE = ANDROID and ENV.get("ATIV_ANDROID_ON_DEVICE") == "1"
+    TARGET_FLAGS = (ENV.get("ATIV_ANDROID_TARGET_FLAGS") or "").split() if ON_DEVICE else []
     MOBILE = ANDROID or IOS
     PROFILE, VERIFY = ENV.get("PROFILE"), ENV.get("VERIFY")
     # RECOMP_CPU: the processor the code is compiled for. native (the default when a machine builds for itself): its own,
@@ -152,11 +157,15 @@ def main(argv):
         sdl_libs = [os.path.join(SDLW, "lib", "libSDL3.dll.a")]   # (the import library by path: links under -static too)
     elif ANDROID:
         if VERIFY or PROFILE: die("VERIFY/PROFILE builds: desktop only")
-        ndk = os.path.join(AT, "ndk")
-        hosts = sorted(glob.glob(os.path.join(glob.escape(ndk), "toolchains", "llvm", "prebuilt", "*", "bin")))
-        if not hosts or not os.path.isfile(os.path.join(AT, "SDL3", "lib", "libSDL3.so")): die(f"no Android toolchain at {AT}: run runtime/platform/android/setup-toolchain.sh")
-        api = ENV.get("ATIV_ANDROID_API") or "29"
-        CC = os.path.join(hosts[0], f"aarch64-linux-android{api}-clang"); CXX = CC + "++"
+        if ON_DEVICE:   # the Android builder app's own clang (CC/CXX) and sysroot (ATIV_ANDROID_TARGET_FLAGS), on the phone
+            if not CC or not CXX or not os.path.isfile(os.path.join(AT, "SDL3", "lib", "libSDL3.so")): die(f"the builder's compiler or {AT}/SDL3 is missing: reinstall Encore Builder")
+            FLAGS += TARGET_FLAGS
+        else:
+            ndk = os.path.join(AT, "ndk")
+            hosts = sorted(glob.glob(os.path.join(glob.escape(ndk), "toolchains", "llvm", "prebuilt", "*", "bin")))
+            if not hosts or not os.path.isfile(os.path.join(AT, "SDL3", "lib", "libSDL3.so")): die(f"no Android toolchain at {AT}: run runtime/platform/android/setup-toolchain.sh")
+            api = ENV.get("ATIV_ANDROID_API") or "29"
+            CC = os.path.join(hosts[0], f"aarch64-linux-android{api}-clang"); CXX = CC + "++"
         # -fPIC: one shared library; RECOMP_MOBILE: mobile_main.c's start, no desktop launcher around it
         FLAGS += ["-fPIC", "-DRECOMP_MOBILE"]
         PLATFORM += [part("mobile_main")]
@@ -205,7 +214,7 @@ def main(argv):
     # (Uncharted's game_part6.c: clang 15 s / 1.1 GB, gcc 70+ s / 2.3 GB)
     CC = CC or ("clang" if shutil.which("clang") else "cc")
     CXX = CXX or ("clang++" if shutil.which("clang++") else "c++")
-    MOBFLAGS = (["-fPIC", "-DRECOMP_MOBILE"] + CPUFLAGS if ANDROID else []) + (tgt + ["-DRECOMP_MOBILE"] if IOS else [])   # (the C++ objects' share of the target)
+    MOBFLAGS = (["-fPIC", "-DRECOMP_MOBILE"] + CPUFLAGS + TARGET_FLAGS if ANDROID else []) + (tgt + ["-DRECOMP_MOBILE"] if IOS else [])   # (the C++ objects' share of the target)
     tag = "" if not CPUFLAGS or MOBILE else "_" + (resolved_cpu(CC, CPUFLAGS[0]) if cpu == "native" else cpu)
     if extra: tag += "_" + hashlib.sha1(" ".join(extra).encode()).hexdigest()[:8]
     OBJ = os.path.join(os.path.dirname(BASE), "obj" + ("_prof" if PROFILE else "") + ("_verify" if VERIFY else "") + ("_win" if WIN else "") + ("_android" if ANDROID else "") + ("_ios" if IOS else "") + ("_lt" if LT else "") + ("_mt" if MT else "") + tag)
