@@ -1,6 +1,6 @@
 # Encore
 
-**The Persona Dancing games for PS Vita, rebuilt to run natively on your Mac, PC or Steam Deck.**
+**The Persona Dancing games for PS Vita, rebuilt to run natively on Mac, iOS, Android, Linux, and Windows**
 
 Encore takes your own copy of a Persona Dancing game, recompiles it into a native program on your computer, and runs
 it at higher resolutions and frame rates than the Vita ever could. No emulator, and nothing of the game is included:
@@ -8,9 +8,9 @@ you bring the games you own.
 
 | Game | Title ID | Status |
 |---|---|---|
-| Persona 4: Dancing All Night (US) | PCSE00764 | Playable |
+| Persona 4: Dancing All Night (US) | PCSE00764 | Untested |
 | Persona 3: Dancing in Moonlight (US) | PCSE01274 | Playable, in testing |
-| Persona 5: Dancing in Starlight (US) | PCSE01275 | Playable, in testing |
+| Persona 5: Dancing in Starlight (US) | PCSE01275 | Untested |
 
 Only the US releases play so far. Other regions and versions are recognised, and the launcher tells you which release
 it supports.
@@ -39,7 +39,7 @@ for them.
 
 ## Playing
 
-There's no Encore release to download yet. Until there is, build it from source (below).
+Encore is currently available for macOS and Android. For the platforms with no build, build it from source (below).
 
 Once it's installed, the launcher walks you through first-run setup: point it at your firmware file and your game
 dumps, and it decrypts and checks them. The first time you play a game, Encore builds it for your computer, which takes
